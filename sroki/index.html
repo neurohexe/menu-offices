@@ -131,6 +131,8 @@
     .tn { background:var(--tn-bg); color:var(--tn); }
     .c-body { min-width:0; flex:1; }
     .c-name { font-size:20px; font-weight:700; line-height:1.3; }
+    .c-hit { font-size:15px; color:var(--navy); margin-top:4px; }
+    .basis a { color:var(--navy); font-weight:700; }
     .c-store { font-size:17px; color:var(--muted); margin-top:6px; line-height:1.35; }
 
     mark { background:#FFF3B0; color:inherit; border-radius:3px; padding:0 1px; }
@@ -407,9 +409,9 @@
   function loadAll() {
     setStatus('Обновляем…');
     if (window.EMBEDDED_DATA) { applyData(window.EMBEDDED_DATA, 'Демо-данные'); return; }
-    Promise.all(['Продукты','Правила','Основания'].map(loadSheet))
+    Promise.all(['Продукты','Правила'].map(loadSheet))
       .then(function(t) {
-        const data = buildData(t[0], t[1], t[2]);
+        const data = buildData(t[0], t[1]);
         if (!data.products.length) throw new Error('пусто');
         lsSet('sroki-data', JSON.stringify(data));
         const n = new Date();
@@ -457,19 +459,20 @@
     return rows.filter(function(r) { return r.some(function(x) { return x.trim(); }); });
   }
   function shown(r) { return (r['Показывать'] || 'да').toLowerCase() !== 'нет'; }
-  function buildData(prod, rules, basisRows) {
-    const basis = {};
-    basisRows.forEach(function(r) { if (r['Правило']) basis[r['Правило']] = r['Основание / предел применимости'] || ''; });
-    const regions = [];
+  // Колонки листа «Продукты», которые не являются офисами
+  const KNOWN_COLS = ['Категория','Продукт','Что сюда относится','Срок после вскрытия','Дней (для расчёта)','Где хранить',
+                      'Важно','Тип источника','Источник срока','Ссылка','Показывать'];
+  function yes(v) { return /^(да|true|истина|1|x|✓|✔)$/i.test(String(v || '').trim()); }
+  function buildData(prod, rules) {
+    const regions = prod.length ? Object.keys(prod[0]).filter(function(h) { return h && KNOWN_COLS.indexOf(h) === -1; }) : [];
     const products = prod.filter(function(r) { return r['Продукт'] && shown(r); }).map(function(r) {
-      const reg = r['Регион'];
-      if (reg && regions.indexOf(reg) === -1) regions.push(reg);
-      const d = (r['Дней (для расчёта)'] || '').replace(',', '.');
+      const d = String(r['Дней (для расчёта)'] || '').replace(',', '.');
       return {
-        region: reg, category: r['Категория'] || 'Прочее', name: r['Продукт'],
+        regions: regions.filter(function(g) { return yes(r[g]); }),
+        category: r['Категория'] || 'Прочее', name: r['Продукт'], includes: r['Что сюда относится'] || '',
         srok: r['Срок после вскрытия'], days: d === '' || isNaN(+d) ? null : +d,
-        storage: r['Где хранить'], note: r['Важно'], rule: r['Правило'],
-        code: r['Код поставщика'], basis: basis[r['Правило']] || ''
+        storage: r['Где хранить'], note: r['Важно'],
+        srcType: r['Тип источника'] || '', source: r['Источник срока'] || '', url: r['Ссылка'] || ''
       };
     });
     return {
@@ -483,7 +486,7 @@
 
   function applyData(data, status) {
     DATA = data;
-    DATA.products.forEach(function(p) { p._s = norm(p.name + ' ' + p.category); });
+    DATA.products.forEach(function(p) { p._s = norm(p.name + ' ' + p.category + ' ' + (p.includes || '')); });
     const fromUrl = new URLSearchParams(location.search).get('region');
     const saved = lsGet('sroki-region');
     region = [fromUrl, saved, region].filter(function(r) { return r && data.regions.indexOf(r) > -1; })[0]
@@ -492,13 +495,13 @@
     document.getElementById('btnRegion').innerHTML = '📍<span class="rg-name"> ' + esc(region || '—') + '</span>';
     document.getElementById('btnRegion').style.display = data.regions.length ? '' : 'none';
     const cnt = regionProducts().length;
-    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'позиция','позиции','позиций') + ' · внутренний стандарт офиса';
+    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'вид','вида','видов') + ' продуктов';
     setStatus(status + (data.updated ? ' · таблица: ' + data.updated : ''));
     renderFilters(); renderList(); renderRules();
   }
 
   function regionProducts() {
-    return DATA.products.filter(function(p) { return !region || p.region === region; });
+    return DATA.products.filter(function(p) { return !region || (p.regions || [p.region]).indexOf(region) > -1; });
   }
 
   // ── ТИП СРОКА ──
@@ -511,15 +514,18 @@
     return 't4';
   }
   function isHours(p) { return /час/i.test(p.srok); }
+  function sameDay(p) { return /в (тот же )?день/i.test(p.srok); }
   function badge(p) {
     const t = tier(p);
-    if (t === 'tn') return '<div class="badge word tn"><div class="num">по</div><div class="unit">упаковке</div></div>';
+    if (t === 'tn') return /свеж/i.test(p.srok)
+      ? '<div class="badge word tn"><div class="num">по</div><div class="unit">свежести</div></div>'
+      : '<div class="badge word tn"><div class="num">по</div><div class="unit">упаковке</div></div>';
     if (p.days === 0) {
-      const word = /в день/i.test(p.srok) ? 'в день' : 'сразу';
+      const word = sameDay(p) ? 'в день' : 'сразу';
       return '<div class="badge word t0"><div class="num">' + word + '</div><div class="unit">вскрытия</div></div>';
     }
     if (isHours(p))
-      return '<div class="badge ' + t + '"><div class="num">' + (p.days*24) + '</div><div class="unit">часов</div></div>';
+      return '<div class="badge ' + t + '"><div class="num">' + Math.round(p.days*24) + '</div><div class="unit">' + plural(Math.round(p.days*24),'час','часа','часов') + '</div></div>';
     return '<div class="badge ' + t + '"><div class="num">' + p.days + '</div><div class="unit">' + plural(p.days,'день','дня','дней') + '</div></div>';
   }
   function plural(n, a, b, c) {
@@ -597,11 +603,17 @@
         const i = DATA.products.indexOf(p);
         h += '<div class="card" onclick="openProduct(' + i + ')">' + badge(p) +
              '<div class="c-body"><div class="c-name">' + hl(p.name, words) + '</div>' +
+             (words.length && norm(p.name).indexOf(words[0]) === -1 ? matchLine(p, words) : '') +
              '<div class="c-store">' + storeIcon(p) + ' ' + esc(cardStore(p.storage)).replace(/([+−-]?\d+…[+−-]?\d+\u00a0°C)/, '<span style="white-space:nowrap">$1</span>') + '</div></div></div>';
       });
       h += '</div>';
     });
     el.innerHTML = h;
+  }
+  function matchLine(p, words) {
+    const hit = (p.includes || '').split(';').map(function(x) { return x.trim(); })
+      .filter(function(x) { const n = norm(x); return words.every(function(w) { return n.indexOf(w) > -1; }); })[0];
+    return hit ? '<div class="c-hit">🔎 ' + hl(hit, words) + '</div>' : '';
   }
   function shortStore(s) { return String(s || '').split(';')[0]; }
   function cardStore(s) {
@@ -626,11 +638,13 @@
     // калькулятор
     h += '<div class="sh-sec calc"><div class="sh-lbl">🗓 До какого числа использовать</div>';
     if (p.days === null || p.days === undefined) {
-      h += '<div class="until"><div class="u-val" style="font-size:20px">До даты на упаковке</div>' +
-           '<div class="u-note">Пока упаковка целая, срок — как на этикетке.</div></div>';
+      h += /упаковк/i.test(p.srok)
+        ? '<div class="until"><div class="u-val" style="font-size:22px">До даты на упаковке</div>' +
+          '<div class="u-note">Пока упаковка целая, срок — как на этикетке.</div></div>'
+        : '<div class="until"><div class="u-val" style="font-size:22px">' + esc(p.srok) + '</div></div>';
     } else if (p.days === 0) {
       h += '<div class="until now"><div class="u-val">' +
-           (/в день/i.test(p.srok) ? 'В день вскрытия — остаток списать в конце дня' : 'Использовать сразу, остаток не хранить') +
+           (sameDay(p) ? 'В день вскрытия — остаток списать в конце дня' : 'Использовать сразу, остаток не хранить') +
            '</div></div>';
     } else {
       h += '<div class="calc-row"><span style="font-size:15px">Вскрыли:</span>' +
@@ -640,11 +654,16 @@
     }
     h += '</div>';
 
-    if (p.basis || p.rule) {
-      h += '<details class="basis"><summary>Основание срока' + (p.rule ? ' · ' + esc(p.rule) : '') + '</summary>' +
-           '<p>' + esc(p.basis || '—') + '</p>' +
-           '<p>Это внутренний стандарт офиса, а не срок производителя. Если на упаковке указано строже — действует упаковка.</p>' +
-           (p.code ? '<p>Код поставщика: ' + esc(p.code) + '</p>' : '') + '</details>';
+    if (p.includes) {
+      const list = p.includes.split(';').map(function(x) { return x.trim(); }).filter(Boolean);
+      h += '<details class="basis"><summary>Что сюда относится · ' + list.length + '</summary><p>' +
+           list.map(esc).join('<br>') + '</p></details>';
+    }
+    if (p.source || p.srcType) {
+      h += '<details class="basis" open><summary>Откуда срок' + (p.srcType ? ' · ' + esc(p.srcType) : '') + '</summary>' +
+           '<p>' + esc(p.source || '—') + '</p>' +
+           (p.url ? '<p><a href="' + escAttr(p.url) + '" target="_blank" rel="noopener">Открыть источник ↗</a></p>' : '') +
+           '<p>Если на упаковке указан более короткий срок — действует упаковка.</p></details>';
     }
 
     document.getElementById('sheetProduct').innerHTML = h;
@@ -694,7 +713,7 @@
     region = r; lsSet('sroki-region', r); fCat = 'all';
     document.getElementById('btnRegion').innerHTML = '📍<span class="rg-name"> ' + esc(r) + '</span>';
     const cnt = regionProducts().length;
-    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'позиция','позиции','позиций') + ' · внутренний стандарт офиса';
+    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'вид','вида','видов') + ' продуктов';
     closeSheet('ovRegion'); renderFilters(); renderList();
   }
 
@@ -702,7 +721,7 @@
   function renderRules() {
     const legend = [['t0','Сразу / в день'],['t1','До 3 дней'],['t2','До 14 дней'],['t3','До 60 дней'],['t4','Дольше'],['tn','По упаковке']];
     let h = '<div class="notice"><b>Главное:</b> срок считается от вскрытия заводской упаковки (для развеса — от вскрытия мешка поставщика). ' +
-            'Если на упаковке срок раньше — действует упаковка. Сроки — внутренний стандарт офиса, а не данные производителя.</div>';
+            'Если на упаковке срок раньше — действует упаковка. Сроки взяты у производителей, из норм Роспотребнадзора и ГОСТ, а где их нет — внутренний стандарт офиса. Откуда срок — написано в карточке продукта.</div>';
     h += '<div class="sh-lbl" style="margin:4px 2px 8px">Цвет срока</div><div class="legend">' + legend.map(function(l) {
       return '<span class="lg ' + l[0] + '">' + l[1] + '</span>';
     }).join('') + '</div>';
