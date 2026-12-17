@@ -495,7 +495,7 @@
     document.getElementById('btnRegion').innerHTML = '📍<span class="rg-name"> ' + esc(region || '—') + '</span>';
     document.getElementById('btnRegion').style.display = data.regions.length ? '' : 'none';
     const cnt = regionProducts().length;
-    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'вид','вида','видов') + ' продуктов';
+    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'позиция','позиции','позиций');
     setStatus(status + (data.updated ? ' · таблица: ' + data.updated : ''));
     renderFilters(); renderList(); renderRules();
   }
@@ -713,7 +713,7 @@
     region = r; lsSet('sroki-region', r); fCat = 'all';
     document.getElementById('btnRegion').innerHTML = '📍<span class="rg-name"> ' + esc(r) + '</span>';
     const cnt = regionProducts().length;
-    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'вид','вида','видов') + ' продуктов';
+    document.getElementById('hSub').textContent = cnt + ' ' + plural(cnt,'позиция','позиции','позиций');
     closeSheet('ovRegion'); renderFilters(); renderList();
   }
 
